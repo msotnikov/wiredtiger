@@ -4325,6 +4325,25 @@ int wiredtiger_calc_modify(WT_SESSION *session,
     WT_ATTRIBUTE_LIBRARY_VISIBLE;
 
 /*!
+ * Move the running transaction to a new snapshot and a later read timestamp.
+ *
+ * The cursors of the session are reset. The transaction keeps its ID and its modifications, and
+ * sees what was committed at or before \c read_timestamp and its own modifications. It cannot
+ * modify a key last changed by a transaction that began to write after it did: that fails with
+ * ::WT_ROLLBACK.
+ *
+ * The call fails with \c ENOTSUP and changes nothing when no transaction is running, when the
+ * transaction is prepared or has failed, when it has no read timestamp, or when \c read_timestamp
+ * is before the one it has. After any other error the transaction can only be rolled back.
+ *
+ * @param session the session of the transaction
+ * @param read_timestamp the new read timestamp
+ * @errors
+ */
+int wiredtiger_txn_advance_read_timestamp(WT_SESSION *session, uint64_t read_timestamp)
+    WT_ATTRIBUTE_LIBRARY_VISIBLE;
+
+/*!
  * Get version information.
  *
  * @snippet ex_all.c Get the WiredTiger library version #1

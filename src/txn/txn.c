@@ -2959,6 +2959,51 @@ __wt_txn_rollback(
 }
 
 /*
+ * wiredtiger_txn_advance_read_timestamp --
+ *     Move the running transaction to a new snapshot and a later read timestamp.
+ */
+int
+wiredtiger_txn_advance_read_timestamp(WT_SESSION *wt_session, uint64_t read_timestamp)
+{
+    WT_DECL_RET;
+    WT_SESSION_IMPL *session;
+    WT_TXN *txn;
+
+    session = (WT_SESSION_IMPL *)wt_session;
+    SESSION_API_CALL_PREPARE_ALLOWED_NOCONF(session, txn_advance_read_timestamp);
+
+    txn = session->txn;
+    if (!F_ISSET(txn, WT_TXN_RUNNING) || F_ISSET(txn, WT_TXN_PREPARE | WT_TXN_ERROR))
+        WT_ERR_MSG(session, ENOTSUP,
+          "advancing the read timestamp needs a running transaction that is not prepared or "
+          "failed");
+    if (!F_ISSET(txn, WT_TXN_SHARED_TS_READ) ||
+      read_timestamp < WT_SESSION_TXN_SHARED(session)->read_timestamp)
+        WT_ERR_MSG(session, ENOTSUP,
+          "advancing the read timestamp needs a transaction with an earlier read timestamp");
+
+    /* A positioned cursor holds a version chosen under the old snapshot. */
+    WT_TRET(__wt_session_reset_cursors(session, false));
+
+    /*
+     * The published read timestamp stays in place until the new one replaces it, so the pinned
+     * timestamp cannot pass the transaction. Setting a read timestamp takes the new snapshot.
+     */
+    if (ret == 0) {
+        F_CLR(txn, WT_TXN_SHARED_TS_READ);
+        ret = __wti_txn_set_read_timestamp(session, read_timestamp);
+        F_SET(txn, WT_TXN_SHARED_TS_READ);
+    }
+
+    /* The caller cannot tell these failures from a refusal: fail the transaction. */
+    if (ret != 0)
+        __wt_txn_err_set(session, ret);
+
+err:
+    API_END_RET(session, ret);
+}
+
+/*
  * __wt_txn_init --
  *     Initialize a session's transaction data.
  */

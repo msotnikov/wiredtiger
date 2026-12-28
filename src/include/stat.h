@@ -316,6 +316,7 @@ __wt_stats_set_dsrc(void *stats_arg, int slot, int64_t value)
         if (WT_STAT_ENABLED(session))                 \
             (session)->stats.fld += (int64_t)(value); \
     } while (0)
+#define WT_STAT_SESSION_INCR(session, fld) WT_STAT_SESSION_INCRV(session, fld, 1)
 #define WT_STAT_SESSION_SET(session, fld, value)     \
     do {                                             \
         if (WT_STAT_ENABLED(session))                \
@@ -2092,6 +2093,8 @@ struct __wt_session_stats {
     int64_t txn_updates;
     int64_t read_time;
     int64_t write_time;
+    int64_t page_cache_hit;
+    int64_t page_read;
     int64_t lock_schema_wait;
     int64_t cache_time;
     int64_t cache_time_interruptible;

@@ -1713,6 +1713,8 @@ session_stats = [
     SessionStat('cursor_prev_entries_skipped', 'Total number of entries skipped by cursor prev calls, excluding history store and metadata'),
     SessionStat('lock_dhandle_wait', 'dhandle lock wait time (usecs)'),
     SessionStat('lock_schema_wait', 'schema lock wait time (usecs)'),
+    SessionStat('page_cache_hit', 'pages found in cache'),
+    SessionStat('page_read', 'pages read into cache'),
     SessionStat('read_time', 'page read from disk to cache time (usecs)'),
     SessionStat('txn_bytes_dirty', 'dirty bytes in this txn, from both updates and fast-truncate', 'no_clear,no_scale,size'),
     SessionStat('txn_truncate_bytes_dirty', 'dirty bytes pinned by fast-truncate in this txn', 'no_clear,no_scale,size'),

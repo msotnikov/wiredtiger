@@ -193,6 +193,7 @@ __wt_bm_read_page(WT_SESSION_IMPL *session, WT_ITEM *buf, WT_PAGE_BLOCK_META *bl
             WT_STAT_DSRC_INCR(session, compress_read);
         WT_STAT_CONN_DSRC_INCRV(session, cache_bytes_read, dsk->mem_size);
         WT_STAT_SESSION_INCRV(session, bytes_read, dsk->mem_size);
+        WT_STAT_SESSION_INCR(session, page_read);
         (void)__wt_atomic_add_uint64_relaxed(&S2C(session)->cache->bytes_read, dsk->mem_size);
         __wt_cache_top_flow_incr(session, btree, WT_CACHE_TOP_READ, dsk->mem_size);
     }
@@ -541,6 +542,7 @@ __wt_bm_read_multi(WT_SESSION_IMPL *session, WT_ITEM **buf, size_t *buf_count,
     /* Count the base image and every delta, as block_byte_read does. */
     WT_STAT_CONN_DSRC_INCRV(session, cache_bytes_read, read_mem_size);
     WT_STAT_SESSION_INCRV(session, bytes_read, read_mem_size);
+    WT_STAT_SESSION_INCR(session, page_read);
     (void)__wt_atomic_add_uint64_relaxed(&S2C(session)->cache->bytes_read, read_mem_size);
     __wt_cache_top_flow_incr(session, btree, WT_CACHE_TOP_READ, read_mem_size);
 

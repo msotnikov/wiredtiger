@@ -2468,6 +2468,20 @@ __wt_txn_search_check(WT_SESSION_IMPL *session)
 }
 
 /*
+ * __txn_id_after_own --
+ *     Check whether a transaction ID is after the ID of the running transaction. Only a transaction
+ *     that advanced its read timestamp sees updates with such an ID.
+ */
+static WT_INLINE bool
+__txn_id_after_own(WT_SESSION_IMPL *session, uint64_t id)
+{
+    WT_TXN *txn;
+
+    txn = session->txn;
+    return (F_ISSET(&txn->time_point, WT_TXN_TIME_POINT_HAS_ID) && id > txn->time_point.id);
+}
+
+/*
  * __txn_modify_block --
  *     Check if the current transaction can modify an item.
  */
@@ -2506,6 +2520,15 @@ __txn_modify_block(
         }
     }
 
+    /*
+     * The start transaction of a version cannot be after its stop transaction, so an update with a
+     * later ID than ours cannot be written over, even when it is visible.
+     */
+    if (!rollback && upd != NULL && __txn_id_after_own(session, upd->txnid)) {
+        ++txn->modify_block_count;
+        rollback = true;
+    }
+
     WT_ASSERT(session, upd != NULL || !rollback);
 
     /*
@@ -2522,7 +2545,8 @@ __txn_modify_block(
         tw_found = __wt_read_cell_time_window(cbt, &tw);
         if (tw_found) {
             if (WT_TIME_WINDOW_HAS_STOP(&tw)) {
-                rollback = !__wt_txn_tw_stop_visible(session, &tw);
+                rollback = !__wt_txn_tw_stop_visible(session, &tw) ||
+                  __txn_id_after_own(session, tw.stop_txn);
                 if (rollback) {
                     ++txn->modify_block_count;
                     __wt_verbose_level(session, WT_VERB_TRANSACTION,
@@ -2533,7 +2557,8 @@ __txn_modify_block(
                       __wt_timestamp_to_string(tw.stop_prepare_ts, ts_string[1]));
                 }
             } else {
-                rollback = !__wt_txn_tw_start_visible(session, &tw);
+                rollback = !__wt_txn_tw_start_visible(session, &tw) ||
+                  __txn_id_after_own(session, tw.start_txn);
                 if (rollback) {
                     ++txn->modify_block_count;
                     __wt_verbose_level(session, WT_VERB_TRANSACTION,

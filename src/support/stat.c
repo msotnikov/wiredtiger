@@ -8043,6 +8043,8 @@ static const char *const __stats_session_desc[] = {
   "session: number of updates in this txn",
   "session: page read from disk to cache time (usecs)",
   "session: page write from cache to disk time (usecs)",
+  "session: pages found in cache",
+  "session: pages read into cache",
   "session: schema lock wait time (usecs)",
   "session: time waiting for cache (usecs)",
   "session: time waiting for cache interruptible eviction (usecs)",
@@ -8069,6 +8071,8 @@ static const int __stats_session_otel_none[] = {
   WT_STAT_SESSION_TXN_UPDATES,
   WT_STAT_SESSION_READ_TIME,
   WT_STAT_SESSION_WRITE_TIME,
+  WT_STAT_SESSION_PAGE_CACHE_HIT,
+  WT_STAT_SESSION_PAGE_READ,
   WT_STAT_SESSION_LOCK_SCHEMA_WAIT,
   WT_STAT_SESSION_CACHE_TIME,
   WT_STAT_SESSION_CACHE_TIME_INTERRUPTIBLE,
@@ -8121,6 +8125,8 @@ __stat_session_clear_none(WT_SESSION_STATS *stats)
     /* not clearing txn_updates */
     stats->read_time = 0;
     stats->write_time = 0;
+    stats->page_cache_hit = 0;
+    stats->page_read = 0;
     stats->lock_schema_wait = 0;
     stats->cache_time = 0;
     stats->cache_time_interruptible = 0;

@@ -812,6 +812,13 @@ skip_evict:
             WT_ASSERT(session, page != NULL);
 
             /*
+             * A requested page this retrieval did not read is a cache hit for the session. Reads
+             * are counted per session where the block is read.
+             */
+            if (!read_from_disk && !LF_ISSET(WT_READ_CACHE | WT_READ_PREFETCH))
+                WT_STAT_SESSION_INCR(session, page_cache_hit);
+
+            /*
              * Only walks with no cursor, such as verify, use this count. Page-in cannot tell which
              * cursor a read is for, so cursors keep their own count in the tree walk instead.
              */

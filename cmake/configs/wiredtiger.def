@@ -17,6 +17,8 @@ EXPORTS
     wiredtiger_struct_pack
     wiredtiger_struct_size
     wiredtiger_struct_unpack
+    wiredtiger_txn_mark
+    wiredtiger_txn_rollback_to_mark
     wiredtiger_unpack_int
     wiredtiger_unpack_item
     wiredtiger_unpack_start

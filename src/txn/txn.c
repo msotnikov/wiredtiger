@@ -2766,6 +2766,23 @@ __wt_txn_prepare(WT_SESSION_IMPL *session, const char *cfg[])
 }
 
 /*
+ * __txn_rollback_unprepared_update --
+ *     Abort the update of an operation of a transaction that is not prepared.
+ */
+static void
+__txn_rollback_unprepared_update(WT_SESSION_IMPL *session, WT_TXN_OP *op)
+{
+    WT_UPDATE *upd;
+
+    upd = op->u.op_upd;
+
+    if (S2C(session)->cache->hs_fileid != 0 && op->btree->id == S2C(session)->cache->hs_fileid)
+        return;
+    WT_ASSERT(session, upd->txnid == session->txn->time_point.id || upd->txnid == WT_TXN_ABORTED);
+    __wt_tsan_suppress_store_uint64_v(&upd->txnid, WT_TXN_ABORTED);
+}
+
+/*
  * __wt_txn_rollback --
  *     Roll back the current transaction. The caller passes the step-down timestamp, read under the
  *     step-down lock, or none if step-down does not apply.
@@ -2779,7 +2796,6 @@ __wt_txn_rollback(
     WT_ITEM *key;
     WT_TXN *txn;
     WT_TXN_OP *op;
-    WT_UPDATE *upd;
     uint64_t recno;
     uint32_t ingest_cursor_stable_id;
     u_int i;
@@ -2847,16 +2863,9 @@ __wt_txn_rollback(
         case WT_TXN_OP_INMEM_COL:
         case WT_TXN_OP_BASIC_ROW:
         case WT_TXN_OP_INMEM_ROW:
-            upd = op->u.op_upd;
-
-            if (!prepare) {
-                if (S2C(session)->cache->hs_fileid != 0 &&
-                  op->btree->id == S2C(session)->cache->hs_fileid)
-                    break;
-                WT_ASSERT(
-                  session, upd->txnid == txn->time_point.id || upd->txnid == WT_TXN_ABORTED);
-                __wt_tsan_suppress_store_uint64_v(&upd->txnid, WT_TXN_ABORTED);
-            } else {
+            if (!prepare)
+                __txn_rollback_unprepared_update(session, op);
+            else {
                 /*
                  * If an operation has the key repeated flag set, skip resolving prepared updates as
                  * the work will happen on a different modification in this txn.
@@ -2956,6 +2965,105 @@ __wt_txn_rollback(
             F_SET(session, WT_SESSION_SAVE_ERRORS);
     }
     return (ret);
+}
+
+/*
+ * __txn_mark_check --
+ *     Check that the running transaction supports marks.
+ */
+static int
+__txn_mark_check(WT_SESSION_IMPL *session)
+{
+    WT_TXN *txn;
+
+    txn = session->txn;
+
+    /* Layered cursors detect a changed transaction by its number of modifications. */
+    if (__wt_conn_is_disagg(session))
+        WT_RET_MSG(session, ENOTSUP, "transaction marks do not support disaggregated storage");
+    if (!F_ISSET(txn, WT_TXN_RUNNING))
+        WT_RET_MSG(session, ENOTSUP, "transaction marks need a running transaction");
+    if (F_ISSET(txn, WT_TXN_PREPARE))
+        WT_RET_MSG(session, ENOTSUP, "transaction marks do not support a prepared transaction");
+    if (F_ISSET(txn, WT_TXN_ERROR))
+        WT_RET_MSG(session, ENOTSUP, "transaction marks do not support a failed transaction");
+    return (0);
+}
+
+/*
+ * wiredtiger_txn_mark --
+ *     Return the current position in the modifications of the running transaction.
+ */
+int
+wiredtiger_txn_mark(WT_SESSION *wt_session, uint64_t *markp)
+{
+    WT_DECL_RET;
+    WT_SESSION_IMPL *session;
+
+    *markp = 0;
+
+    session = (WT_SESSION_IMPL *)wt_session;
+    SESSION_API_CALL_PREPARE_ALLOWED_NOCONF(session, txn_mark);
+
+    WT_ERR(__txn_mark_check(session));
+    *markp = session->txn->mod_count;
+
+err:
+    API_END_RET(session, ret);
+}
+
+/*
+ * wiredtiger_txn_rollback_to_mark --
+ *     Roll back the modifications the running transaction made after a mark.
+ */
+int
+wiredtiger_txn_rollback_to_mark(WT_SESSION *wt_session, uint64_t mark)
+{
+    WT_DECL_RET;
+    WT_SESSION_IMPL *session;
+    WT_TXN *txn;
+    WT_TXN_OP *op;
+    uint64_t i;
+
+    session = (WT_SESSION_IMPL *)wt_session;
+    SESSION_API_CALL_PREPARE_ALLOWED_NOCONF(session, txn_rollback_to_mark);
+
+    /* Refuse before anything changes: past this block the rollback runs to its end. */
+    WT_ERR(__txn_mark_check(session));
+    txn = session->txn;
+    if (txn->txn_log.logrec != NULL)
+        WT_ERR_MSG(
+          session, ENOTSUP, "transaction marks do not support a transaction with log records");
+    if (mark > txn->mod_count)
+        WT_ERR_MSG(session, ENOTSUP,
+          "transaction mark %" PRIu64 " is after the last modification %" PRIu32, mark,
+          txn->mod_count);
+    for (i = mark; i < txn->mod_count; i++) {
+        op = &txn->mod[i];
+        if ((op->type != WT_TXN_OP_BASIC_ROW && op->type != WT_TXN_OP_INMEM_ROW) ||
+          WT_IS_ANY_METADATA(op->btree->dhandle) || WT_IS_HS(op->btree->dhandle))
+            WT_ERR_MSG(session, ENOTSUP,
+              "transaction marks support only row-store row updates, not operation type %d",
+              (int)op->type);
+    }
+
+    /* A positioned cursor can reference an update that is freed once it is aborted. */
+    WT_TRET(__wt_session_reset_cursors(session, false));
+
+    /* Newest first, so the older updates of a key by this transaction return one by one. */
+    while (txn->mod_count > mark) {
+        op = &txn->mod[txn->mod_count - 1];
+        __txn_rollback_unprepared_update(session, op);
+        __wt_txn_op_free(session, op);
+        --txn->mod_count;
+    }
+
+    /* The caller cannot tell a failed cursor reset from a refusal: fail the transaction. */
+    if (ret != 0)
+        __wt_txn_err_set(session, ret);
+
+err:
+    API_END_RET(session, ret);
 }
 
 /*

@@ -1436,6 +1436,7 @@ madvise
 majorp
 malloc
 mappable
+markp
 maxdbs
 maxdiff
 maxruns

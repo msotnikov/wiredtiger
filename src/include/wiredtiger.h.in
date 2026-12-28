@@ -4325,6 +4325,39 @@ int wiredtiger_calc_modify(WT_SESSION *session,
     WT_ATTRIBUTE_LIBRARY_VISIBLE;
 
 /*!
+ * Return a mark of the current position of the running transaction, for
+ * ::wiredtiger_txn_rollback_to_mark.
+ *
+ * The call fails with \c ENOTSUP when no transaction is running, or it is prepared or has failed.
+ *
+ * @param session the session of the transaction
+ * @param[out] markp the number of modifications the transaction holds
+ * @errors
+ */
+int wiredtiger_txn_mark(WT_SESSION *session, uint64_t *markp)
+    WT_ATTRIBUTE_LIBRARY_VISIBLE;
+
+/*!
+ * Roll back the modifications the running transaction made after a mark.
+ *
+ * The cursors of the session are reset. The transaction stays open with its ID, snapshot and
+ * timestamps, sees its modifications before the mark, and can make further modifications. Marks
+ * taken after \c mark are no longer valid.
+ *
+ * The call fails with \c ENOTSUP and changes nothing when no transaction is running, when the
+ * transaction is prepared, has failed or holds log records, when the mark is after its last
+ * modification, when a modification after the mark is not an update of a single row in a row-store
+ * table, or when the connection uses disaggregated storage. After any other error the transaction
+ * can only be rolled back.
+ *
+ * @param session the session of the transaction
+ * @param mark a mark returned by ::wiredtiger_txn_mark in the same transaction
+ * @errors
+ */
+int wiredtiger_txn_rollback_to_mark(WT_SESSION *session, uint64_t mark)
+    WT_ATTRIBUTE_LIBRARY_VISIBLE;
+
+/*!
  * Get version information.
  *
  * @snippet ex_all.c Get the WiredTiger library version #1
